@@ -147,7 +147,6 @@ window.toggleThicknessColumn = function(forceState = null) {
         state.isThicknessVisible = !state.isThicknessVisible;
     }
     updateThicknessVisibilityUI();
-    saveDraftToLocalStorage();
 };
 
 function updateThicknessVisibilityUI() {
@@ -201,7 +200,6 @@ window.closeNoticeModal = function() {
         setTimeout(() => {
             noticeModal.style.display = 'none';
             syncBodyScrollLock();
-            checkAndRestoreDraft();
         }, 300);
     }
 };
@@ -230,90 +228,6 @@ window.closeContactModal = function() {
     }
 };
 
-function saveDraftToLocalStorage() {
-    if (state.hasCalculated) return;
-
-    const draftData = {
-        unitSelect: document.getElementById('unitSelect').value,
-        boardW: document.getElementById('boardW').value,
-        boardH: document.getElementById('boardH').value,
-        gap: document.getElementById('gap').value,
-        allowRotationSelect: document.getElementById('allowRotationSelect').value,
-        cutMethodSelect: document.getElementById('cutMethodSelect').value,
-        isThicknessVisible: state.isThicknessVisible,
-        items: []
-    };
-
-    document.querySelectorAll('.item-row').forEach(row => {
-        draftData.items.push({
-            w: row.querySelector('.item-w').value,
-            h: row.querySelector('.item-h').value,
-            d: row.querySelector('.item-d').value,
-            count: row.querySelector('.item-count').value
-        });
-    });
-
-    localStorage.setItem('wood_calc_draft', JSON.stringify(draftData));
-}
-
-function checkAndRestoreDraft() {
-    const saved = localStorage.getItem('wood_calc_draft');
-    if (!saved) return;
-
-    try {
-        const data = JSON.parse(saved);
-        let hasData = false;
-
-        if (data.unitSelect && data.unitSelect !== '') hasData = true;
-        if (data.boardW && data.boardW !== '2440') hasData = true;
-        if (data.boardH && data.boardH !== '1220') hasData = true;
-        if (data.gap && data.gap !== '3' && data.gap !== 3) hasData = true;
-        if (data.allowRotationSelect && data.allowRotationSelect !== '') hasData = true;
-        if (data.cutMethodSelect && data.cutMethodSelect !== '') hasData = true;
-
-        if (data.items && data.items.length > 0) {
-            data.items.forEach(it => {
-                if ((it.w && it.w !== '') || (it.h && it.h !== '') || (it.d && it.d !== '') || (it.count && it.count !== '')) {
-                    hasData = true;
-                }
-            });
-        }
-
-        if (!hasData) {
-            localStorage.removeItem('wood_calc_draft');
-            return;
-        }
-
-        if (confirm('偵測到您上次有尚未計算的輸入進度，請問是否需要還原？')) {
-            if (data.unitSelect) document.getElementById('unitSelect').value = data.unitSelect;
-            if (data.boardW) document.getElementById('boardW').value = data.boardW;
-            if (data.boardH) document.getElementById('boardH').value = data.boardH;
-            if (data.gap) document.getElementById('gap').value = data.gap;
-            if (data.allowRotationSelect) document.getElementById('allowRotationSelect').value = data.allowRotationSelect;
-            if (data.cutMethodSelect) document.getElementById('cutMethodSelect').value = data.cutMethodSelect;
-
-            if (data.unitSelect) state.currentUnit = data.unitSelect;
-            state.isThicknessVisible = !!data.isThicknessVisible;
-            updateThicknessVisibilityUI();
-
-            const container = document.getElementById('itemList');
-            container.innerHTML = '';
-            if (data.items && data.items.length > 0) {
-                data.items.forEach(it => {
-                    window.addItemRow(it.w, it.h, it.d, it.count, false);
-                });
-            } else {
-                window.addItemRow('', '', '', '', false);
-            }
-            updatePerimeterDisplay();
-        } else {
-            localStorage.removeItem('wood_calc_draft');
-        }
-    } catch (e) {
-        localStorage.removeItem('wood_calc_draft');
-    }
-}
-
 window.validatePositiveInput = function(input, type = 'dimension') {
     if (input.value === '') return;
 
@@ -323,7 +237,6 @@ window.validatePositiveInput = function(input, type = 'dimension') {
     } else {
         if (isNaN(val) || val <= 0) input.value = 1;
     }
-    saveDraftToLocalStorage();
 };
 
 window.clearInvalidMark = function(element) {
@@ -335,7 +248,6 @@ window.clearAllItems = function() {
         const container = document.getElementById('itemList');
         container.innerHTML = '';
         window.addItemRow('', '', '', '', false);
-        saveDraftToLocalStorage();
     }
 };
 
@@ -349,7 +261,7 @@ window.addItemRow = function(w = '', h = '', d = '', count = '', focusFirst = fa
     <input type="number" class="form-control item-h" placeholder="寬" value="${h}" min="1" step="any" onchange="validatePositiveInput(this, 'dimension'); clearInvalidMark(this);" onkeydown="handleKeyNavigation(event, this)">
     <input type="number" class="form-control item-d ${state.isThicknessVisible ? '' : 'hidden-col'}" placeholder="厚" value="${d}" min="0" step="any" onchange="validatePositiveInput(this, 'zeroAllowed'); clearInvalidMark(this);" onkeydown="handleKeyNavigation(event, this)">
     <input type="number" class="form-control item-count" placeholder="數量" value="${count}" min="0" step="1" onchange="validatePositiveInput(this, 'zeroAllowed'); clearInvalidMark(this);" onkeydown="handleKeyNavigation(event, this)">
-    <button class="btn-delete" title="刪除此列" onclick="this.parentElement.remove(); saveDraftToLocalStorage();">✕</button>
+    <button class="btn-delete" title="刪除此列" onclick="this.parentElement.remove();">✕</button>
     `;
     container.appendChild(div);
     container.scrollTop = container.scrollHeight;
@@ -358,7 +270,6 @@ window.addItemRow = function(w = '', h = '', d = '', count = '', focusFirst = fa
         const inputW = div.querySelector('.item-w');
         if (inputW) inputW.focus();
     }
-    saveDraftToLocalStorage();
 };
 
 window.swapRowDimensions = function(button) {
@@ -368,7 +279,6 @@ window.swapRowDimensions = function(button) {
     const temp = wInput.value;
     wInput.value = hInput.value;
     hInput.value = temp;
-    saveDraftToLocalStorage();
 };
 
 window.swapBoardDimensions = function() {
@@ -377,7 +287,6 @@ window.swapBoardDimensions = function() {
     const temp = wInput.value;
     wInput.value = hInput.value;
     hInput.value = temp;
-    saveDraftToLocalStorage();
 };
 
 window.handleKeyNavigation = function(event, currentInput) {
@@ -407,7 +316,6 @@ window.handleKeyNavigation = function(event, currentInput) {
                 }
             }
         }
-        saveDraftToLocalStorage();
     }
 };
 
@@ -416,7 +324,6 @@ window.handleUnitChange = function(newUnit) {
 
     if (!state.currentUnit) {
         state.currentUnit = newUnit;
-        saveDraftToLocalStorage();
         return;
     }
 
@@ -439,7 +346,6 @@ window.handleUnitChange = function(newUnit) {
 
     state.currentUnit = newUnit;
     updatePerimeterDisplay();
-    saveDraftToLocalStorage();
 };
 
 function updatePerimeterDisplay() {
@@ -692,7 +598,6 @@ window.confirmExcelImport = function() {
     } else {
         alert(`成功依篩選條件匯入 ${importedRowsCount} 筆切片尺寸數據！`);
         window.closeExcelModal();
-        saveDraftToLocalStorage();
     }
 };
 
@@ -855,7 +760,6 @@ function executeCalculation() {
     if (toggleDragBtn) toggleDragBtn.disabled = false;
 
     state.hasCalculated = true;
-    localStorage.removeItem('wood_calc_draft');
 
     state.currentActiveSheetIndex = 0;
     renderTabs(boardW, boardH);
