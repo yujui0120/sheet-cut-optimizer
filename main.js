@@ -19,20 +19,48 @@ async function loadModals() {
     } catch (err) {}
 }
 
+function isAnyModalOpen() {
+    return Array.from(document.querySelectorAll('.modal-backdrop')).some(backdrop => {
+        const style = window.getComputedStyle(backdrop);
+        return backdrop.classList.contains('show') || (style.display !== 'none' && style.visibility !== 'hidden');
+    });
+}
+
+function syncBodyScrollLock() {
+    if (isAnyModalOpen()) {
+        document.body.classList.add('modal-open');
+    } else {
+        document.body.classList.remove('modal-open');
+    }
+}
+
 function setupModalScrollLock() {
     document.querySelectorAll('.modal-backdrop').forEach(backdrop => {
-        const modalBody = backdrop.querySelector('.modal-body');
-        if (!modalBody) return;
+        if (backdrop.dataset.scrollLockBound === 'true') return;
+        backdrop.dataset.scrollLockBound = 'true';
 
-        modalBody.addEventListener('wheel', (e) => {
+        backdrop.addEventListener('wheel', (e) => {
+            const modalBody = backdrop.querySelector('.modal-body');
+            if (!modalBody) {
+                e.preventDefault();
+                return;
+            }
+
+            if (!modalBody.contains(e.target)) {
+                e.preventDefault();
+                return;
+            }
+
             const scrollTop = modalBody.scrollTop;
             const scrollHeight = modalBody.scrollHeight;
             const height = modalBody.clientHeight;
             const delta = e.deltaY;
 
-            if (delta < 0 && scrollTop <= 0) {
+            if (scrollHeight <= height) {
                 e.preventDefault();
-            } else if (delta > 0 && (scrollTop + height >= scrollHeight)) {
+            } else if (delta < 0 && scrollTop <= 0) {
+                e.preventDefault();
+            } else if (delta > 0 && (scrollTop + height >= scrollHeight - 1)) {
                 e.preventDefault();
             }
         }, { passive: false });
@@ -41,6 +69,7 @@ function setupModalScrollLock() {
 
 window.onload = async () => {
     await loadModals();
+    setupModalScrollLock();
     verifyUserAccess(() => {
         const loader = document.getElementById('initialLoader');
         if (loader) {
@@ -63,6 +92,7 @@ window.grantAccessAfterAuth = function() {
 };
 
 window.openGuideModal = function() {
+    setupModalScrollLock();
     const modal = document.getElementById('guideModal');
     if (modal) {
         modal.querySelectorAll('.notice-section').forEach(section => {
@@ -71,7 +101,11 @@ window.openGuideModal = function() {
             if (list) list.style.display = 'none';
         });
         modal.style.display = 'flex';
-        setTimeout(() => { modal.classList.add('show'); }, 10);
+        setTimeout(() => {
+            modal.classList.add('show');
+            syncBodyScrollLock();
+        }, 10);
+        syncBodyScrollLock();
     }
 };
 
@@ -79,7 +113,10 @@ window.closeGuideModal = function() {
     const modal = document.getElementById('guideModal');
     if (modal) {
         modal.classList.remove('show');
-        setTimeout(() => { modal.style.display = 'none'; }, 300);
+        setTimeout(() => {
+            modal.style.display = 'none';
+            syncBodyScrollLock();
+        }, 300);
     }
 };
 
@@ -145,10 +182,15 @@ function updateThicknessVisibilityUI() {
 }
 
 window.openNoticeModal = function() {
+    setupModalScrollLock();
     const modal = document.getElementById('noticeModal');
     if (modal) {
         modal.style.display = 'flex';
-        setTimeout(() => { modal.classList.add('show'); }, 10);
+        setTimeout(() => {
+            modal.classList.add('show');
+            syncBodyScrollLock();
+        }, 10);
+        syncBodyScrollLock();
     }
 };
 
@@ -158,16 +200,22 @@ window.closeNoticeModal = function() {
         noticeModal.classList.remove('show');
         setTimeout(() => {
             noticeModal.style.display = 'none';
+            syncBodyScrollLock();
             checkAndRestoreDraft();
         }, 300);
     }
 };
 
 window.openContactModal = function() {
+    setupModalScrollLock();
     const modal = document.getElementById('contactModal');
     if (modal) {
         modal.style.display = 'flex';
-        setTimeout(() => { modal.classList.add('show'); }, 10);
+        setTimeout(() => {
+            modal.classList.add('show');
+            syncBodyScrollLock();
+        }, 10);
+        syncBodyScrollLock();
     }
 };
 
@@ -175,7 +223,10 @@ window.closeContactModal = function() {
     const modal = document.getElementById('contactModal');
     if (modal) {
         modal.classList.remove('show');
-        setTimeout(() => { modal.style.display = 'none'; }, 300);
+        setTimeout(() => {
+            modal.style.display = 'none';
+            syncBodyScrollLock();
+        }, 300);
     }
 };
 
@@ -478,30 +529,35 @@ window.handleExcelUpload = function(event) {
 };
 
 function openExcelModal() {
+    setupModalScrollLock();
     const modal = document.getElementById('excelModal');
     const selectW = document.getElementById('colSelectW');
     const selectH = document.getElementById('colSelectH');
     const selectD = document.getElementById('colSelectD');
     const selectCount = document.getElementById('colSelectCount');
+    const selectColor = document.getElementById('colSelectColor');
 
-    [selectW, selectH, selectD, selectCount].forEach(sel => sel.innerHTML = '');
+    [selectW, selectH, selectD, selectCount, selectColor].forEach(sel => sel.innerHTML = '');
 
     state.excelHeaders.forEach((header, idx) => {
         const optW = new Option(`${header} (欄 ${idx+1})`, idx);
         const optH = new Option(`${header} (欄 ${idx+1})`, idx);
         const optD = new Option(`${header} (欄 ${idx+1})`, idx);
         const optCount = new Option(`${header} (欄 ${idx+1})`, idx);
+        const optColor = new Option(`${header} (欄 ${idx+1})`, idx);
 
         selectW.add(optW);
         selectH.add(optH);
         selectD.add(optD);
         selectCount.add(optCount);
+        selectColor.add(optColor);
     });
 
     if (state.excelHeaders.length >= 6) selectW.value = 5;
     if (state.excelHeaders.length >= 7) selectH.value = 6;
     if (state.excelHeaders.length >= 8) selectD.value = 7;
     if (state.excelHeaders.length >= 10) selectCount.value = 9;
+    if (state.excelHeaders.length >= 5) selectColor.value = 4;
 
     state.excelHeaders.forEach((h, idx) => {
         const headerLower = h.toLowerCase();
@@ -509,23 +565,35 @@ function openExcelModal() {
         if (headerLower.includes('寬') || headerLower.includes('width') || headerLower.includes('h')) selectH.value = idx;
         if (headerLower.includes('厚') || headerLower.includes('thick') || headerLower.includes('depth') || headerLower.includes('d')) selectD.value = idx;
         if (headerLower.includes('數') || headerLower.includes('量') || headerLower.includes('count') || headerLower.includes('qty')) selectCount.value = idx;
+        if (headerLower.includes('色') || headerLower.includes('紋') || headerLower.includes('color') || headerLower.includes('texture')) selectColor.value = idx;
     });
 
-    ['W', 'H', 'D', 'Count'].forEach(k => {
+    ['W', 'H', 'D', 'Count', 'Color'].forEach(k => {
         document.getElementById(`filterType${k}`).value = 'none';
         document.getElementById(`filterVal${k}`).value = '';
     });
 
     renderExcelPreviewTable();
-    
+
     if (modal) {
         modal.style.display = 'flex';
-        setTimeout(() => { modal.classList.add('show'); }, 10);
+        setTimeout(() => {
+            modal.classList.add('show');
+            syncBodyScrollLock();
+        }, 10);
+        syncBodyScrollLock();
     }
 }
 
 window.closeExcelModal = function() {
-    document.getElementById('excelModal').style.display = 'none';
+    const modal = document.getElementById('excelModal');
+    if (modal) {
+        modal.classList.remove('show');
+        setTimeout(() => {
+            modal.style.display = 'none';
+            syncBodyScrollLock();
+        }, 300);
+    }
 };
 
 function renderExcelPreviewTable() {
@@ -567,6 +635,7 @@ window.confirmExcelImport = function() {
     const colHIdx = parseInt(document.getElementById('colSelectH').value);
     const colDIdx = parseInt(document.getElementById('colSelectD').value);
     const colCountIdx = parseInt(document.getElementById('colSelectCount').value);
+    const colColorIdx = parseInt(document.getElementById('colSelectColor').value);
 
     const filterTypeW = document.getElementById('filterTypeW').value;
     const filterValW = document.getElementById('filterValW').value;
@@ -576,6 +645,8 @@ window.confirmExcelImport = function() {
     const filterValD = document.getElementById('filterValD').value;
     const filterTypeCount = document.getElementById('filterTypeCount').value;
     const filterValCount = document.getElementById('filterValCount').value;
+    const filterTypeColor = document.getElementById('filterTypeColor').value;
+    const filterValColor = document.getElementById('filterValColor').value;
 
     const importMode = document.querySelector('input[name="importMode"]:checked').value;
     const itemListContainer = document.getElementById('itemList');
@@ -590,11 +661,13 @@ window.confirmExcelImport = function() {
         const valH = row[colHIdx];
         const valD = row[colDIdx];
         const valCount = row[colCountIdx];
+        const valColor = row[colColorIdx];
 
         if (!checkPassFilter(valW, filterTypeW, filterValW)) return;
         if (!checkPassFilter(valH, filterTypeH, filterValH)) return;
         if (!checkPassFilter(valD, filterTypeD, filterValD)) return;
         if (!checkPassFilter(valCount, filterTypeCount, filterValCount)) return;
+        if (!checkPassFilter(valColor, filterTypeColor, filterValColor)) return;
 
         const rawW = parseFloat(valW);
         const rawH = parseFloat(valH);
@@ -833,7 +906,7 @@ function renderTabs(boardW, boardH) {
         const btn = document.createElement('button');
         btn.className = `tab-btn ${idx === state.currentActiveSheetIndex ? 'active' : ''}`;
         btn.innerText = `底板 #${idx + 1} (${sheet.usage}%)`;
-        
+
         btn.onclick = () => {
             state.currentActiveSheetIndex = idx;
             document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
@@ -891,7 +964,6 @@ function renderCanvas(boardW, boardH, placedItems) {
 function setupInteractiveDragOverlay(wrapper, canvas, boardW, boardH, placedItems, scale) {
     const gap = parseFloat(document.getElementById('gap').value) || 0;
     const allowRotation = document.getElementById('allowRotationSelect').value === 'true';
-    const cutMethod = document.getElementById('cutMethodSelect').value;
 
     placedItems.forEach((item, itemIdx) => {
         const overlay = document.createElement('div');
