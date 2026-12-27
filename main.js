@@ -2,6 +2,8 @@ import { state } from './config.js';
 import { isOverlapping, optimizeCNC, optimizeSaw } from './optimizer.js';
 import { verifyUserAccess } from './auth.js';
 
+const modalHideTimers = new WeakMap();
+
 async function loadModals() {
     try {
         const [noticeRes, guideRes] = await Promise.all([
@@ -20,18 +22,13 @@ async function loadModals() {
 }
 
 function isAnyModalOpen() {
-    return Array.from(document.querySelectorAll('.modal-backdrop')).some(backdrop => {
-        const style = window.getComputedStyle(backdrop);
-        return backdrop.classList.contains('show') || (style.display !== 'none' && style.visibility !== 'hidden');
-    });
+    return Array.from(document.querySelectorAll('.modal-backdrop')).some(backdrop =>
+        backdrop.classList.contains('show')
+    );
 }
 
 function syncBodyScrollLock() {
-    if (isAnyModalOpen()) {
-        document.body.classList.add('modal-open');
-    } else {
-        document.body.classList.remove('modal-open');
-    }
+    document.body.classList.toggle('modal-open', isAnyModalOpen());
 }
 
 function setupModalScrollLock() {
@@ -67,6 +64,42 @@ function setupModalScrollLock() {
     });
 }
 
+function showModalBackdrop(modal, beforeShow = null) {
+    if (!modal) return;
+    setupModalScrollLock();
+
+    const pendingTimer = modalHideTimers.get(modal);
+    if (pendingTimer) {
+        clearTimeout(pendingTimer);
+        modalHideTimers.delete(modal);
+    }
+
+    if (typeof beforeShow === 'function') beforeShow(modal);
+
+    modal.style.display = 'flex';
+    void modal.offsetWidth;
+    requestAnimationFrame(() => {
+        modal.classList.add('show');
+        syncBodyScrollLock();
+    });
+}
+
+function hideModalBackdrop(modal, afterHide = null) {
+    if (!modal) return;
+    modal.classList.remove('show');
+    syncBodyScrollLock();
+
+    const timer = setTimeout(() => {
+        modalHideTimers.delete(modal);
+        if (!modal.classList.contains('show')) {
+            modal.style.display = 'none';
+        }
+        if (typeof afterHide === 'function') afterHide();
+    }, 180);
+
+    modalHideTimers.set(modal, timer);
+}
+
 window.onload = async () => {
     await loadModals();
     setupModalScrollLock();
@@ -93,32 +126,18 @@ window.grantAccessAfterAuth = function() {
 };
 
 window.openGuideModal = function() {
-    setupModalScrollLock();
     const modal = document.getElementById('guideModal');
-    if (modal) {
-        modal.querySelectorAll('.notice-section').forEach(section => {
+    showModalBackdrop(modal, (target) => {
+        target.querySelectorAll('.notice-section').forEach(section => {
             section.classList.remove('active');
             const list = section.querySelector('.modal-notice-list');
             if (list) list.style.display = 'none';
         });
-        modal.style.display = 'flex';
-        setTimeout(() => {
-            modal.classList.add('show');
-            syncBodyScrollLock();
-        }, 10);
-        syncBodyScrollLock();
-    }
+    });
 };
 
 window.closeGuideModal = function() {
-    const modal = document.getElementById('guideModal');
-    if (modal) {
-        modal.classList.remove('show');
-        setTimeout(() => {
-            modal.style.display = 'none';
-            syncBodyScrollLock();
-        }, 300);
-    }
+    hideModalBackdrop(document.getElementById('guideModal'));
 };
 
 window.toggleNoticeSection = function(headerElem) {
@@ -182,51 +201,19 @@ function updateThicknessVisibilityUI() {
 }
 
 window.openNoticeModal = function() {
-    setupModalScrollLock();
-    const modal = document.getElementById('noticeModal');
-    if (modal) {
-        modal.style.display = 'flex';
-        setTimeout(() => {
-            modal.classList.add('show');
-            syncBodyScrollLock();
-        }, 10);
-        syncBodyScrollLock();
-    }
+    showModalBackdrop(document.getElementById('noticeModal'));
 };
 
 window.closeNoticeModal = function() {
-    const noticeModal = document.getElementById('noticeModal');
-    if (noticeModal) {
-        noticeModal.classList.remove('show');
-        setTimeout(() => {
-            noticeModal.style.display = 'none';
-            syncBodyScrollLock();
-        }, 300);
-    }
+    hideModalBackdrop(document.getElementById('noticeModal'));
 };
 
 window.openContactModal = function() {
-    setupModalScrollLock();
-    const modal = document.getElementById('contactModal');
-    if (modal) {
-        modal.style.display = 'flex';
-        setTimeout(() => {
-            modal.classList.add('show');
-            syncBodyScrollLock();
-        }, 10);
-        syncBodyScrollLock();
-    }
+    showModalBackdrop(document.getElementById('contactModal'));
 };
 
 window.closeContactModal = function() {
-    const modal = document.getElementById('contactModal');
-    if (modal) {
-        modal.classList.remove('show');
-        setTimeout(() => {
-            modal.style.display = 'none';
-            syncBodyScrollLock();
-        }, 300);
-    }
+    hideModalBackdrop(document.getElementById('contactModal'));
 };
 
 window.validatePositiveInput = function(input, type = 'dimension') {
@@ -493,7 +480,6 @@ function setupExcelFilterColumnListeners() {
 }
 
 function openExcelModal() {
-    setupModalScrollLock();
     setupExcelFilterColumnListeners();
 
     const modal = document.getElementById('excelModal');
@@ -548,26 +534,11 @@ function openExcelModal() {
     });
 
     renderExcelPreviewTable();
-
-    if (modal) {
-        modal.style.display = 'flex';
-        setTimeout(() => {
-            modal.classList.add('show');
-            syncBodyScrollLock();
-        }, 10);
-        syncBodyScrollLock();
-    }
+    showModalBackdrop(modal);
 }
 
 window.closeExcelModal = function() {
-    const modal = document.getElementById('excelModal');
-    if (modal) {
-        modal.classList.remove('show');
-        setTimeout(() => {
-            modal.style.display = 'none';
-            syncBodyScrollLock();
-        }, 300);
-    }
+    hideModalBackdrop(document.getElementById('excelModal'));
 };
 
 function renderExcelPreviewTable() {
