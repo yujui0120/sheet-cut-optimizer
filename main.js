@@ -70,6 +70,7 @@ function setupModalScrollLock() {
 window.onload = async () => {
     await loadModals();
     setupModalScrollLock();
+    setupExcelFilterColumnListeners();
     verifyUserAccess(() => {
         const loader = document.getElementById('initialLoader');
         if (loader) {
@@ -434,8 +435,67 @@ window.handleExcelUpload = function(event) {
     event.target.value = '';
 };
 
+function getUniqueColumnValues(colIdx) {
+    if (isNaN(colIdx) || colIdx < 0) return [];
+
+    const seen = new Set();
+    const values = [];
+
+    state.parsedExcelData.forEach(row => {
+        if (!Array.isArray(row)) return;
+        const raw = row[colIdx];
+        if (raw === undefined || raw === null) return;
+        const str = String(raw).trim();
+        if (str === '' || seen.has(str)) return;
+        seen.add(str);
+        values.push(str);
+    });
+
+    const allNumeric = values.length > 0 && values.every(v => !isNaN(Number(v)));
+    if (allNumeric) {
+        values.sort((a, b) => Number(a) - Number(b));
+    } else {
+        values.sort((a, b) => a.localeCompare(b, 'zh-Hant', { numeric: true }));
+    }
+
+    return values;
+}
+
+function populateFilterValueSelect(key, colIdx, preserveValue = '') {
+    const select = document.getElementById(`filterVal${key}`);
+    if (!select) return;
+
+    const values = getUniqueColumnValues(colIdx);
+    select.innerHTML = '<option value="">請選擇值</option>';
+
+    values.forEach(val => {
+        const opt = new Option(val, val);
+        select.add(opt);
+    });
+
+    if (preserveValue && values.includes(preserveValue)) {
+        select.value = preserveValue;
+    } else {
+        select.value = '';
+    }
+}
+
+function setupExcelFilterColumnListeners() {
+    const keys = ['W', 'H', 'D', 'Count', 'Color'];
+    keys.forEach(key => {
+        const colSelect = document.getElementById(`colSelect${key}`);
+        if (!colSelect || colSelect.dataset.filterBound === 'true') return;
+        colSelect.dataset.filterBound = 'true';
+        colSelect.addEventListener('change', () => {
+            populateFilterValueSelect(key, parseInt(colSelect.value, 10));
+        });
+    });
+}
+
 function openExcelModal() {
     setupModalScrollLock();
+    setupExcelFilterColumnListeners();
+
     const modal = document.getElementById('excelModal');
     const selectW = document.getElementById('colSelectW');
     const selectH = document.getElementById('colSelectH');
@@ -474,9 +534,17 @@ function openExcelModal() {
         if (headerLower.includes('色') || headerLower.includes('紋') || headerLower.includes('color') || headerLower.includes('texture')) selectColor.value = idx;
     });
 
+    const keyToSelect = {
+        W: selectW,
+        H: selectH,
+        D: selectD,
+        Count: selectCount,
+        Color: selectColor
+    };
+
     ['W', 'H', 'D', 'Count', 'Color'].forEach(k => {
         document.getElementById(`filterType${k}`).value = 'none';
-        document.getElementById(`filterVal${k}`).value = '';
+        populateFilterValueSelect(k, parseInt(keyToSelect[k].value, 10));
     });
 
     renderExcelPreviewTable();
