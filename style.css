@@ -512,7 +512,7 @@ canvas {
     left: 0;
     right: 0;
     bottom: 0;
-    background: rgba(15, 23, 42, 0.55);
+    background: rgba(15, 23, 42, 0.58);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -522,15 +522,14 @@ canvas {
     visibility: hidden;
     pointer-events: none;
     overscroll-behavior: contain;
-    transition: opacity 0.18s ease, visibility 0.18s ease;
-    will-change: opacity;
+    transition: opacity 0.16s linear, visibility 0.16s linear;
+    contain: layout style paint;
 }
 
 .modal-backdrop.show {
     opacity: 1;
     visibility: visible;
     pointer-events: auto;
-    backdrop-filter: blur(3px);
 }
 
 .modal-card {
@@ -540,14 +539,13 @@ canvas {
     max-width: 600px;
     box-shadow: var(--shadow-lg);
     overflow: hidden;
-    transform: translate3d(0, 8px, 0) scale(0.97);
+    transform: translate3d(0, 10px, 0);
     opacity: 0;
-    transition: transform 0.18s ease-out, opacity 0.18s ease-out;
-    will-change: transform, opacity;
+    transition: transform 0.16s ease-out, opacity 0.16s ease-out;
 }
 
 .modal-backdrop.show .modal-card {
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
     opacity: 1;
 }
 
