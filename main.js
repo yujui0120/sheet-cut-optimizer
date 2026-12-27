@@ -479,15 +479,34 @@ function populateFilterValueSelect(key, colIdx, preserveValue = '') {
     }
 }
 
+function updateFilterValueVisibility(key) {
+    const typeSelect = document.getElementById(`filterType${key}`);
+    const valSelect = document.getElementById(`filterVal${key}`);
+    if (!typeSelect || !valSelect) return;
+
+    const isNone = typeSelect.value === 'none';
+    valSelect.style.display = isNone ? 'none' : '';
+    if (isNone) valSelect.value = '';
+}
+
 function setupExcelFilterColumnListeners() {
     const keys = ['W', 'H', 'D', 'Count', 'Color'];
     keys.forEach(key => {
         const colSelect = document.getElementById(`colSelect${key}`);
-        if (!colSelect || colSelect.dataset.filterBound === 'true') return;
-        colSelect.dataset.filterBound = 'true';
-        colSelect.addEventListener('change', () => {
-            populateFilterValueSelect(key, parseInt(colSelect.value, 10));
-        });
+        if (colSelect && colSelect.dataset.filterBound !== 'true') {
+            colSelect.dataset.filterBound = 'true';
+            colSelect.addEventListener('change', () => {
+                populateFilterValueSelect(key, parseInt(colSelect.value, 10));
+            });
+        }
+
+        const typeSelect = document.getElementById(`filterType${key}`);
+        if (typeSelect && typeSelect.dataset.visibilityBound !== 'true') {
+            typeSelect.dataset.visibilityBound = 'true';
+            typeSelect.addEventListener('change', () => {
+                updateFilterValueVisibility(key);
+            });
+        }
     });
 }
 
@@ -543,6 +562,7 @@ function openExcelModal() {
     ['W', 'H', 'D', 'Count', 'Color'].forEach(k => {
         document.getElementById(`filterType${k}`).value = 'none';
         populateFilterValueSelect(k, parseInt(keyToSelect[k].value, 10));
+        updateFilterValueVisibility(k);
     });
 
     renderExcelPreviewTable();
