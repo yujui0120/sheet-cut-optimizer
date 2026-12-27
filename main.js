@@ -122,6 +122,7 @@ window.grantAccessAfterAuth = function() {
     window.addItemRow('', '', '', '', false);
     updateThicknessVisibilityUI();
     updatePerimeterDisplay();
+    updatePiecesDisplay();
     openNoticeModal();
 };
 
@@ -340,6 +341,17 @@ function updatePerimeterDisplay() {
     const formattedPerimeter = state.lastTotalPerimeter.toFixed(1).replace(/\.0$/, '');
     const unitText = state.currentUnit ? state.currentUnit : 'mm';
     document.getElementById('statPerimeter').innerText = `${formattedPerimeter} ${unitText}`;
+}
+
+function updatePiecesDisplay() {
+    const el = document.getElementById('statPieces');
+    if (!el) return;
+
+    const totalPieces = state.allSheetsResults.reduce(
+        (sum, sheet) => sum + (Array.isArray(sheet.placedItems) ? sheet.placedItems.length : 0),
+        0
+    );
+    el.innerText = String(totalPieces);
 }
 
 window.downloadDataExcel = function() {
@@ -789,6 +801,7 @@ function executeCalculation() {
 
     document.getElementById('statUsage').innerText = `${avgUsage}%`;
     document.getElementById('statSheets').innerText = state.allSheetsResults.length;
+    updatePiecesDisplay();
     updatePerimeterDisplay();
 
     const exportPdfBtn = document.getElementById('exportPdfBtn');
@@ -837,6 +850,7 @@ function updateSheetStats() {
     const totalBoardsArea = state.allSheetsResults.length * boardArea;
     const avgUsage = totalBoardsArea > 0 ? ((totalPlacedAreaAllSheets / totalBoardsArea) * 100).toFixed(1) : 0;
     document.getElementById('statUsage').innerText = `${avgUsage}%`;
+    updatePiecesDisplay();
 
     renderTabs(boardW, boardH);
 }
