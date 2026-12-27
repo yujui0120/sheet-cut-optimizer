@@ -1,4 +1,5 @@
 const modalHideTimers = new WeakMap();
+const modalOpenRafs = new WeakMap();
 
 export async function loadModals() {
     try {
@@ -70,18 +71,32 @@ export function showModalBackdrop(modal, beforeShow = null) {
         modalHideTimers.delete(modal);
     }
 
+    const pendingRaf = modalOpenRafs.get(modal);
+    if (pendingRaf) {
+        cancelAnimationFrame(pendingRaf);
+        modalOpenRafs.delete(modal);
+    }
+
     if (typeof beforeShow === 'function') beforeShow(modal);
 
     modal.style.display = 'flex';
-    void modal.offsetWidth;
-    requestAnimationFrame(() => {
+    const rafId = requestAnimationFrame(() => {
+        modalOpenRafs.delete(modal);
         modal.classList.add('show');
         syncBodyScrollLock();
     });
+    modalOpenRafs.set(modal, rafId);
 }
 
 export function hideModalBackdrop(modal, afterHide = null) {
     if (!modal) return;
+
+    const pendingRaf = modalOpenRafs.get(modal);
+    if (pendingRaf) {
+        cancelAnimationFrame(pendingRaf);
+        modalOpenRafs.delete(modal);
+    }
+
     modal.classList.remove('show');
     syncBodyScrollLock();
 
@@ -91,7 +106,7 @@ export function hideModalBackdrop(modal, afterHide = null) {
             modal.style.display = 'none';
         }
         if (typeof afterHide === 'function') afterHide();
-    }, 180);
+    }, 160);
 
     modalHideTimers.set(modal, timer);
 }
