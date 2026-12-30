@@ -1,6 +1,82 @@
 import { state } from './config.js';
 import { isOverlapping } from './optimizer.js';
 
+let highlightedDimKey = null;
+let lockedDimKey = null;
+let hoveredOverlayIndex = -1;
+let selectedOverlayIndex = -1;
+let rotateShortcutBound = false;
+
+function getItemDimKey(item) {
+    return `${item.origW}_${item.origH}`;
+}
+
+function getActiveHighlightKey() {
+    return highlightedDimKey || lockedDimKey;
+}
+
+function bindRotateShortcutOnce() {
+    if (rotateShortcutBound) return;
+    rotateShortcutBound = true;
+
+    document.addEventListener('keydown', (e) => {
+        if (!state.isDragMode) return;
+        const tag = document.activeElement?.tagName;
+        if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+
+        if (e.key === 'r' || e.key === 'R') {
+            const targetIdx = hoveredOverlayIndex >= 0 ? hoveredOverlayIndex : selectedOverlayIndex;
+            if (targetIdx < 0) return;
+            e.preventDefault();
+            rotatePlacedItemInPlace(targetIdx);
+        }
+    });
+}
+
+function rotatePlacedItemInPlace(itemIdx) {
+    const allowRotation = document.getElementById('allowRotationSelect').value === 'true';
+    if (!allowRotation) {
+        setDragStatusText('目前參數設定不允許旋轉', true);
+        return;
+    }
+
+    const boardW = parseFloat(document.getElementById('boardW').value);
+    const boardH = parseFloat(document.getElementById('boardH').value);
+    const gap = parseFloat(document.getElementById('gap').value) || 0;
+    const sheet = state.allSheetsResults[state.currentActiveSheetIndex];
+    if (!sheet) return;
+
+    const item = sheet.placedItems[itemIdx];
+    if (!item) return;
+
+    const rotW = item.h;
+    const rotH = item.w;
+    const inBounds = item.x >= 0 && item.y >= 0 && (item.x + rotW) <= boardW + 0.001 && (item.y + rotH) <= boardH + 0.001;
+    const overlapped = isOverlapping(sheet.placedItems, { x: item.x, y: item.y, w: rotW, h: rotH }, itemIdx, gap);
+
+    if (!inBounds || overlapped) {
+        setDragStatusText('空間不足，無法原地旋轉', true);
+        return;
+    }
+
+    item.w = rotW;
+    item.h = rotH;
+    item.rotated = !item.rotated;
+    selectedOverlayIndex = itemIdx;
+    hoveredOverlayIndex = itemIdx;
+
+    updateSheetStats();
+    switchSheet(state.currentActiveSheetIndex, boardW, boardH);
+    setDragStatusText(`已旋轉 ${item.origW}×${item.origH}`, false);
+}
+
+function setDragStatusText(text, isInvalid = false) {
+    const pill = document.getElementById('dragStatusPill');
+    if (!pill) return;
+    pill.textContent = text;
+    pill.classList.toggle('invalid', Boolean(isInvalid));
+}
+
 export function updatePerimeterDisplay() {
     const formattedPerimeter = state.lastTotalPerimeter.toFixed(1).replace(/\.0$/, '');
     const unitText = state.currentUnit ? state.currentUnit : 'mm';
@@ -20,6 +96,9 @@ export function updatePiecesDisplay() {
 
 export function toggleDragMode() {
     state.isDragMode = !state.isDragMode;
+    hoveredOverlayIndex = -1;
+    selectedOverlayIndex = -1;
+
     const btn = document.getElementById('toggleDragBtn');
     if (btn) {
         btn.innerText = state.isDragMode ? '🖐️ 退出拖曳' : '🖐️ 拖曳模式';
@@ -64,6 +143,8 @@ export function renderTabs(boardW, boardH) {
 
         btn.onclick = () => {
             state.currentActiveSheetIndex = idx;
+            hoveredOverlayIndex = -1;
+            selectedOverlayIndex = -1;
             document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
             btn.classList.add('active');
             switchSheet(idx, boardW, boardH);
@@ -91,6 +172,155 @@ export function switchSheet(index, boardW, boardH) {
     }
 }
 
+function renderLegend(container, boardW, boardH, placedItems, onRefresh) {
+    const legendEl = document.createElement('div');
+    legendEl.className = 'sheet-legend';
+    legendEl.id = 'sheetLegend';
+
+    const title = document.createElement('span');
+    title.className = 'legend-title';
+    title.textContent = '色塊圖例（懸浮高亮／點擊鎖定）：';
+    legendEl.appendChild(title);
+
+    const groups = new Map();
+    placedItems.forEach(item => {
+        const key = getItemDimKey(item);
+        const existing = groups.get(key);
+        if (existing) {
+            existing.count += 1;
+        } else {
+            groups.set(key, {
+                key,
+                label: `${item.origW}×${item.origH}`,
+                color: state.globalDimColorMap[key] || '#1e40af',
+                count: 1
+            });
+        }
+    });
+
+    groups.forEach(group => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'legend-chip';
+        chip.dataset.dimKey = group.key;
+
+        const activeKey = getActiveHighlightKey();
+        if (lockedDimKey === group.key) chip.classList.add('active');
+        else if (activeKey && activeKey !== group.key) chip.classList.add('dimmed');
+
+        const swatch = document.createElement('span');
+        swatch.className = 'legend-swatch';
+        swatch.style.backgroundColor = group.color;
+
+        const text = document.createElement('span');
+        text.textContent = `${group.label} (${group.count}片)`;
+
+        chip.appendChild(swatch);
+        chip.appendChild(text);
+
+        chip.addEventListener('mouseenter', () => {
+            highlightedDimKey = group.key;
+            onRefresh();
+        });
+
+        chip.addEventListener('mouseleave', () => {
+            highlightedDimKey = null;
+            onRefresh();
+        });
+
+        chip.addEventListener('click', () => {
+            lockedDimKey = lockedDimKey === group.key ? null : group.key;
+            onRefresh();
+        });
+
+        legendEl.appendChild(chip);
+    });
+
+    container.appendChild(legendEl);
+}
+
+function syncLegendClasses() {
+    const legendEl = document.getElementById('sheetLegend');
+    if (!legendEl) return;
+    const activeKey = getActiveHighlightKey();
+
+    legendEl.querySelectorAll('.legend-chip').forEach(chip => {
+        const key = chip.dataset.dimKey;
+        chip.classList.toggle('active', lockedDimKey === key);
+        chip.classList.toggle('dimmed', Boolean(activeKey && activeKey !== key));
+    });
+}
+
+function computeSnapAndPlacement(originalItem, targetPlacedItems, ignoreIdx, rawX, rawY, boardW, boardH, gap, allowRotation, scale) {
+    let fitW = originalItem.w;
+    let fitH = originalItem.h;
+    let fitRotated = originalItem.rotated;
+
+    const snapThreshold = 15;
+    const snapXCandidates = [0, boardW - fitW];
+    const snapYCandidates = [0, boardH - fitH];
+
+    targetPlacedItems.forEach((p, idx) => {
+        if (idx === ignoreIdx) return;
+        snapXCandidates.push(p.x, p.x + p.w + gap, p.x - fitW - gap);
+        snapYCandidates.push(p.y, p.y + p.h + gap, p.y - fitH - gap);
+    });
+
+    let bestX = rawX;
+    let minXDist = Infinity;
+    let snappedXGuide = null;
+
+    snapXCandidates.forEach(cand => {
+        const dist = Math.abs((rawX * scale) - (cand * scale));
+        if (dist < minXDist && dist <= snapThreshold) {
+            minXDist = dist;
+            bestX = cand;
+            snappedXGuide = cand;
+        }
+    });
+
+    let bestY = rawY;
+    let minYDist = Infinity;
+    let snappedYGuide = null;
+
+    snapYCandidates.forEach(cand => {
+        const dist = Math.abs((rawY * scale) - (cand * scale));
+        if (dist < minYDist && dist <= snapThreshold) {
+            minYDist = dist;
+            bestY = cand;
+            snappedYGuide = cand;
+        }
+    });
+
+    const checkInBounds = (x, y, w, h) =>
+        x >= 0 && y >= 0 && (x + w) <= boardW + 0.001 && (y + h) <= boardH + 0.001;
+
+    let canPlace = false;
+    if (checkInBounds(bestX, bestY, fitW, fitH) && !isOverlapping(targetPlacedItems, { x: bestX, y: bestY, w: fitW, h: fitH }, ignoreIdx, gap)) {
+        canPlace = true;
+    } else if (allowRotation) {
+        const rotW = originalItem.h;
+        const rotH = originalItem.w;
+        if (checkInBounds(bestX, bestY, rotW, rotH) && !isOverlapping(targetPlacedItems, { x: bestX, y: bestY, w: rotW, h: rotH }, ignoreIdx, gap)) {
+            canPlace = true;
+            fitW = rotW;
+            fitH = rotH;
+            fitRotated = !originalItem.rotated;
+        }
+    }
+
+    return {
+        x: bestX,
+        y: bestY,
+        w: fitW,
+        h: fitH,
+        rotated: fitRotated,
+        canPlace,
+        snapX: snappedXGuide,
+        snapY: snappedYGuide
+    };
+}
+
 function renderCanvas(boardW, boardH, placedItems) {
     const container = document.getElementById('canvasContainer');
     container.innerHTML = '';
@@ -109,145 +339,189 @@ function renderCanvas(boardW, boardH, placedItems) {
     canvasWrapper.appendChild(canvas);
     container.appendChild(canvasWrapper);
 
-    drawSheetToCanvas(canvas, boardW, boardH, placedItems, scale);
+    const redraw = (dragState = null) => {
+        drawSheetToCanvas(canvas, boardW, boardH, placedItems, scale, dragState);
+        syncLegendClasses();
+    };
+
+    redraw();
 
     if (state.isDragMode) {
-        setupInteractiveDragOverlay(canvasWrapper, canvas, boardW, boardH, placedItems, scale);
+        bindRotateShortcutOnce();
+
+        const hintBar = document.createElement('div');
+        hintBar.className = 'drag-hint-bar';
+        hintBar.innerHTML = `
+            <span>拖曳切片可自動磁吸對齊；懸浮或點選後按 <strong>R</strong> 或 <strong>雙擊</strong> 可原地旋轉 90°</span>
+            <span id="dragStatusPill" class="status-pill">拖曳模式已啟用</span>
+        `;
+        container.appendChild(hintBar);
+
+        setupInteractiveDragOverlay(canvasWrapper, canvas, boardW, boardH, placedItems, scale, redraw);
     }
+
+    renderLegend(container, boardW, boardH, placedItems, () => redraw());
 }
 
-function setupInteractiveDragOverlay(wrapper, canvas, boardW, boardH, placedItems, scale) {
+function setupInteractiveDragOverlay(wrapper, canvas, boardW, boardH, placedItems, scale, redraw) {
     const gap = parseFloat(document.getElementById('gap').value) || 0;
     const allowRotation = document.getElementById('allowRotationSelect').value === 'true';
 
+    const ghost = document.createElement('div');
+    ghost.className = 'drag-ghost-preview';
+    ghost.style.display = 'none';
+    wrapper.appendChild(ghost);
+
+    let activeDrag = null;
+
     placedItems.forEach((item, itemIdx) => {
         const overlay = document.createElement('div');
-        overlay.style.position = 'absolute';
+        overlay.className = 'drag-overlay-item';
+        if (selectedOverlayIndex === itemIdx) overlay.classList.add('is-selected');
         overlay.style.left = `${item.x * scale}px`;
         overlay.style.top = `${item.y * scale}px`;
         overlay.style.width = `${item.w * scale}px`;
         overlay.style.height = `${item.h * scale}px`;
-        overlay.style.cursor = 'grab';
-        overlay.style.border = '2px dashed #ffffff';
-        overlay.style.boxSizing = 'border-box';
-        overlay.style.backgroundColor = 'rgba(255, 255, 255, 0.15)';
-        overlay.draggable = true;
 
-        overlay.ondragstart = (e) => {
-            state.draggedItemInfo = {
+        overlay.addEventListener('mouseenter', () => {
+            hoveredOverlayIndex = itemIdx;
+            highlightedDimKey = getItemDimKey(item);
+            syncLegendClasses();
+            setDragStatusText(`切片 ${item.origW}×${item.origH}（按 R 旋轉）`, false);
+        });
+
+        overlay.addEventListener('mouseleave', () => {
+            if (hoveredOverlayIndex === itemIdx) hoveredOverlayIndex = -1;
+            highlightedDimKey = null;
+            syncLegendClasses();
+        });
+
+        overlay.addEventListener('dblclick', (e) => {
+            e.preventDefault();
+            rotatePlacedItemInPlace(itemIdx);
+        });
+
+        overlay.addEventListener('pointerdown', (e) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+
+            selectedOverlayIndex = itemIdx;
+            hoveredOverlayIndex = itemIdx;
+            overlay.setPointerCapture(e.pointerId);
+            overlay.classList.add('is-dragging');
+
+            const rect = canvas.getBoundingClientRect();
+            const pointerX = (e.clientX - rect.left) / scale;
+            const pointerY = (e.clientY - rect.top) / scale;
+
+            activeDrag = {
+                pointerId: e.pointerId,
                 fromSheetIndex: state.currentActiveSheetIndex,
                 itemIndex: itemIdx,
-                itemData: { ...item, origW: item.origW, origH: item.origH }
+                offsetX: pointerX - item.x,
+                offsetY: pointerY - item.y,
+                itemData: { ...item },
+                preview: null
             };
-            overlay.style.opacity = '0.4';
-            e.dataTransfer.setData('text/plain', JSON.stringify(item));
+        });
+
+        overlay.addEventListener('pointermove', (e) => {
+            if (!activeDrag || activeDrag.pointerId !== e.pointerId) return;
+
+            const rect = canvas.getBoundingClientRect();
+            const rawX = (e.clientX - rect.left) / scale - activeDrag.offsetX;
+            const rawY = (e.clientY - rect.top) / scale - activeDrag.offsetY;
+
+            const sheet = state.allSheetsResults[state.currentActiveSheetIndex];
+            const placement = computeSnapAndPlacement(
+                activeDrag.itemData,
+                sheet.placedItems,
+                activeDrag.itemIndex,
+                rawX,
+                rawY,
+                boardW,
+                boardH,
+                gap,
+                allowRotation,
+                scale
+            );
+
+            activeDrag.preview = placement;
+
+            ghost.style.display = 'flex';
+            ghost.style.left = `${placement.x * scale}px`;
+            ghost.style.top = `${placement.y * scale}px`;
+            ghost.style.width = `${placement.w * scale}px`;
+            ghost.style.height = `${placement.h * scale}px`;
+            ghost.classList.toggle('valid', placement.canPlace);
+            ghost.classList.toggle('invalid', !placement.canPlace);
+            ghost.textContent = `${placement.w.toFixed(0)}×${placement.h.toFixed(0)}`;
+
+            setDragStatusText(
+                placement.canPlace
+                    ? `可放置 (${Math.round(placement.x)}, ${Math.round(placement.y)})`
+                    : '位置重疊或超出底板',
+                !placement.canPlace
+            );
+
+            redraw({
+                hideIndex: activeDrag.itemIndex,
+                sourceRect: activeDrag.itemData,
+                snapX: placement.snapX,
+                snapY: placement.snapY,
+                gap
+            });
+        });
+
+        const finishDrag = (e, shouldCommit) => {
+            if (!activeDrag || activeDrag.pointerId !== e.pointerId) return;
+
+            ghost.style.display = 'none';
+            overlay.classList.remove('is-dragging');
+
+            const preview = activeDrag.preview;
+            const sourceSheet = state.allSheetsResults[activeDrag.fromSheetIndex];
+            const targetSheet = state.allSheetsResults[state.currentActiveSheetIndex];
+
+            if (shouldCommit && preview && preview.canPlace && sourceSheet && targetSheet) {
+                sourceSheet.placedItems.splice(activeDrag.itemIndex, 1);
+                targetSheet.placedItems.push({
+                    x: preview.x,
+                    y: preview.y,
+                    w: preview.w,
+                    h: preview.h,
+                    origW: activeDrag.itemData.origW,
+                    origH: activeDrag.itemData.origH,
+                    rotated: preview.rotated
+                });
+
+                selectedOverlayIndex = targetSheet.placedItems.length - 1;
+                hoveredOverlayIndex = selectedOverlayIndex;
+                activeDrag = null;
+                updateSheetStats();
+                switchSheet(state.currentActiveSheetIndex, boardW, boardH);
+                setDragStatusText('已更新切片位置', false);
+                return;
+            }
+
+            if (shouldCommit && preview && !preview.canPlace) {
+                setDragStatusText('放不下，已還原原位', true);
+            }
+
+            activeDrag = null;
+            redraw();
         };
 
-        overlay.ondragend = () => { overlay.style.opacity = '1'; };
+        overlay.addEventListener('pointerup', (e) => finishDrag(e, true));
+        overlay.addEventListener('pointercancel', (e) => finishDrag(e, false));
 
         wrapper.appendChild(overlay);
     });
-
-    wrapper.ondragover = (e) => { e.preventDefault(); };
-
-    wrapper.ondrop = (e) => {
-        e.preventDefault();
-        if (!state.draggedItemInfo) return;
-
-        const canvasRect = canvas.getBoundingClientRect();
-        const dropPixelX = e.clientX - canvasRect.left;
-        const dropPixelY = e.clientY - canvasRect.top;
-
-        let rawX = dropPixelX / scale;
-        let rawY = dropPixelY / scale;
-
-        const originalItem = state.draggedItemInfo.itemData;
-        const targetSheet = state.allSheetsResults[state.currentActiveSheetIndex];
-        const targetPlacedItems = targetSheet.placedItems;
-
-        const isSameSheet = state.draggedItemInfo.fromSheetIndex === state.currentActiveSheetIndex;
-        const ignoreIdx = isSameSheet ? state.draggedItemInfo.itemIndex : -1;
-
-        let fitW = originalItem.w;
-        let fitH = originalItem.h;
-        let fitRotated = originalItem.rotated;
-
-        let targetX = rawX;
-        let targetY = rawY;
-        const snapThreshold = 15;
-
-        let snapXCandidates = [0, boardW - fitW];
-        let snapYCandidates = [0, boardH - fitH];
-
-        targetPlacedItems.forEach((p, idx) => {
-            if (idx === ignoreIdx) return;
-            snapXCandidates.push(p.x, p.x + p.w + gap, p.x - fitW - gap);
-            snapYCandidates.push(p.y, p.y + p.h + gap, p.y - fitH - gap);
-        });
-
-        let bestX = rawX;
-        let minXDist = Infinity;
-        snapXCandidates.forEach(cand => {
-            let dist = Math.abs((rawX * scale) - (cand * scale));
-            if (dist < minXDist && dist <= snapThreshold) {
-                minXDist = dist;
-                bestX = cand;
-            }
-        });
-
-        let bestY = rawY;
-        let minYDist = Infinity;
-        snapYCandidates.forEach(cand => {
-            let dist = Math.abs((rawY * scale) - (cand * scale));
-            if (dist < minYDist && dist <= snapThreshold) {
-                minYDist = dist;
-                bestY = cand;
-            }
-        });
-
-        targetX = bestX;
-        targetY = bestY;
-
-        let canPlace = false;
-        const checkInBounds = (x, y, w, h) => x >= 0 && y >= 0 && (x + w) <= boardW + 0.001 && (y + h) <= boardH + 0.001;
-
-        if (checkInBounds(targetX, targetY, fitW, fitH) && !isOverlapping(targetPlacedItems, { x: targetX, y: targetY, w: fitW, h: fitH }, ignoreIdx, gap)) {
-            canPlace = true;
-        } else if (allowRotation) {
-            const rotW = originalItem.h;
-            const rotH = originalItem.w;
-            if (checkInBounds(targetX, targetY, rotW, rotH) && !isOverlapping(targetPlacedItems, { x: targetX, y: targetY, w: rotW, h: rotH }, ignoreIdx, gap)) {
-                canPlace = true;
-                fitW = rotW;
-                fitH = rotH;
-                fitRotated = !originalItem.rotated;
-            }
-        }
-
-        if (canPlace) {
-            const sourceSheet = state.allSheetsResults[state.draggedItemInfo.fromSheetIndex];
-            sourceSheet.placedItems.splice(state.draggedItemInfo.itemIndex, 1);
-
-            targetSheet.placedItems.push({
-                x: targetX, y: targetY,
-                w: fitW, h: fitH,
-                origW: originalItem.origW,
-                origH: originalItem.origH,
-                rotated: fitRotated
-            });
-
-            state.draggedItemInfo = null;
-            updateSheetStats();
-            switchSheet(state.currentActiveSheetIndex, boardW, boardH);
-        } else {
-            alert('放不下！該位置超出邊界、空間不足或發生重疊。');
-            state.draggedItemInfo = null;
-        }
-    };
 }
 
-function drawSheetToCanvas(canvas, boardW, boardH, placedItems, scale) {
+function drawSheetToCanvas(canvas, boardW, boardH, placedItems, scale, dragState = null) {
     const ctx = canvas.getContext('2d');
+    const activeHighlight = getActiveHighlightKey();
 
     ctx.fillStyle = '#e8d8c3';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -255,22 +529,39 @@ function drawSheetToCanvas(canvas, boardW, boardH, placedItems, scale) {
     ctx.lineWidth = 2;
     ctx.strokeRect(0, 0, canvas.width, canvas.height);
 
-    placedItems.forEach((item) => {
+    if (dragState && dragState.sourceRect) {
+        const sr = dragState.sourceRect;
+        ctx.save();
+        ctx.setLineDash([6, 4]);
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(sr.x * scale, sr.y * scale, sr.w * scale, sr.h * scale);
+        ctx.strokeRect(sr.x * scale, sr.y * scale, sr.w * scale, sr.h * scale);
+        ctx.restore();
+    }
+
+    placedItems.forEach((item, idx) => {
+        if (dragState && dragState.hideIndex === idx) return;
+
         const x = item.x * scale;
         const y = item.y * scale;
         const w = item.w * scale;
         const h = item.h * scale;
 
-        const key = `${item.origW}_${item.origH}`;
+        const key = getItemDimKey(item);
         const fillColor = state.globalDimColorMap[key] || '#1e40af';
+        const isHighlighted = activeHighlight === key;
+        const isDimmed = Boolean(activeHighlight && activeHighlight !== key);
 
+        ctx.save();
         ctx.fillStyle = fillColor;
-        ctx.globalAlpha = 0.85;
+        ctx.globalAlpha = isDimmed ? 0.25 : (isHighlighted ? 0.98 : 0.85);
         ctx.fillRect(x, y, w, h);
 
-        ctx.globalAlpha = 1.0;
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1.5;
+        ctx.globalAlpha = isDimmed ? 0.45 : 1.0;
+        ctx.strokeStyle = isHighlighted ? '#fde047' : '#ffffff';
+        ctx.lineWidth = isHighlighted ? 2.5 : 1.5;
         ctx.strokeRect(x, y, w, h);
 
         if (w > 28 && h > 16) {
@@ -281,7 +572,41 @@ function drawSheetToCanvas(canvas, boardW, boardH, placedItems, scale) {
             const label = `${item.origW}×${item.origH}${item.rotated ? ' ↻' : ''}`;
             ctx.fillText(label, x + w / 2, y + h / 2);
         }
+        ctx.restore();
     });
+
+    if (dragState) {
+        ctx.save();
+        ctx.setLineDash([5, 5]);
+        ctx.strokeStyle = '#06b6d4';
+        ctx.lineWidth = 1.5;
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '700 11px sans-serif';
+
+        if (dragState.snapX !== null && dragState.snapX !== undefined) {
+            const px = dragState.snapX * scale;
+            ctx.beginPath();
+            ctx.moveTo(px, 0);
+            ctx.lineTo(px, canvas.height);
+            ctx.stroke();
+            ctx.fillText(`X=${Math.round(dragState.snapX)}`, Math.min(px + 4, canvas.width - 54), 14);
+        }
+
+        if (dragState.snapY !== null && dragState.snapY !== undefined) {
+            const py = dragState.snapY * scale;
+            ctx.beginPath();
+            ctx.moveTo(0, py);
+            ctx.lineTo(canvas.width, py);
+            ctx.stroke();
+            ctx.fillText(`Y=${Math.round(dragState.snapY)}`, 6, Math.max(py - 5, 14));
+        }
+
+        if (dragState.gap > 0 && (dragState.snapX !== null || dragState.snapY !== null)) {
+            ctx.fillStyle = '#0284c7';
+            ctx.fillText(`鋸縫 ${dragState.gap}`, canvas.width - 68, canvas.height - 10);
+        }
+        ctx.restore();
+    }
 }
 
 export function exportToPDF() {
