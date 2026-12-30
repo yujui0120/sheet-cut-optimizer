@@ -6,6 +6,7 @@ let lockedDimKey = null;
 let hoveredOverlayIndex = -1;
 let selectedOverlayIndex = -1;
 let rotateShortcutBound = false;
+let crossSheetDragSession = null;
 
 function getItemDimKey(item) {
     return `${item.origW}_${item.origH}`;
@@ -98,6 +99,7 @@ export function toggleDragMode() {
     state.isDragMode = !state.isDragMode;
     hoveredOverlayIndex = -1;
     selectedOverlayIndex = -1;
+    crossSheetDragSession = null;
 
     const btn = document.getElementById('toggleDragBtn');
     if (btn) {
@@ -138,6 +140,8 @@ export function renderTabs(boardW, boardH) {
 
     state.allSheetsResults.forEach((sheet, idx) => {
         const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.sheetIndex = String(idx);
         btn.className = `tab-btn ${idx === state.currentActiveSheetIndex ? 'active' : ''}`;
         btn.innerText = `底板 #${idx + 1} (${sheet.usage}%)`;
 
@@ -148,16 +152,6 @@ export function renderTabs(boardW, boardH) {
             document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
             btn.classList.add('active');
             switchSheet(idx, boardW, boardH);
-        };
-
-        btn.ondragover = (e) => {
-            e.preventDefault();
-            if (state.currentActiveSheetIndex !== idx) {
-                state.currentActiveSheetIndex = idx;
-                document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-                btn.classList.add('active');
-                switchSheet(idx, boardW, boardH);
-            }
         };
 
         tabsContainer.appendChild(btn);
@@ -352,7 +346,7 @@ function renderCanvas(boardW, boardH, placedItems) {
         const hintBar = document.createElement('div');
         hintBar.className = 'drag-hint-bar';
         hintBar.innerHTML = `
-            <span>拖曳切片可自動磁吸對齊；懸浮或點選後按 <strong>R</strong> 或 <strong>雙擊</strong> 可原地旋轉 90°</span>
+            <span>拖曳切片可自動磁吸或跨底板切換；懸浮或點選後按 <strong>R</strong> 或 <strong>雙擊</strong> 可原地旋轉 90°</span>
             <span id="dragStatusPill" class="status-pill">拖曳模式已啟用</span>
         `;
         container.appendChild(hintBar);
@@ -361,6 +355,18 @@ function renderCanvas(boardW, boardH, placedItems) {
     }
 
     renderLegend(container, boardW, boardH, placedItems, () => redraw());
+}
+
+function findHoveredTabIndex(clientX, clientY) {
+    const elements = document.elementsFromPoint(clientX, clientY);
+    for (const el of elements) {
+        const tab = el.closest?.('.tab-btn[data-sheet-index]');
+        if (tab) {
+            const idx = parseInt(tab.dataset.sheetIndex, 10);
+            if (!isNaN(idx)) return idx;
+        }
+    }
+    return -1;
 }
 
 function setupInteractiveDragOverlay(wrapper, canvas, boardW, boardH, placedItems, scale, redraw) {
@@ -372,12 +378,25 @@ function setupInteractiveDragOverlay(wrapper, canvas, boardW, boardH, placedItem
     ghost.style.display = 'none';
     wrapper.appendChild(ghost);
 
-    let activeDrag = null;
+    if (crossSheetDragSession && crossSheetDragSession.fromSheetIndex === state.currentActiveSheetIndex) {
+        crossSheetDragSession.wrapper = wrapper;
+        crossSheetDragSession.canvas = canvas;
+        crossSheetDragSession.scale = scale;
+        crossSheetDragSession.redraw = redraw;
+        crossSheetDragSession.ghost = ghost;
+    }
 
     placedItems.forEach((item, itemIdx) => {
         const overlay = document.createElement('div');
         overlay.className = 'drag-overlay-item';
         if (selectedOverlayIndex === itemIdx) overlay.classList.add('is-selected');
+        if (
+            crossSheetDragSession &&
+            crossSheetDragSession.fromSheetIndex === state.currentActiveSheetIndex &&
+            crossSheetDragSession.itemIndex === itemIdx
+        ) {
+            overlay.classList.add('is-dragging');
+        }
         overlay.style.left = `${item.x * scale}px`;
         overlay.style.top = `${item.y * scale}px`;
         overlay.style.width = `${item.w * scale}px`;
@@ -414,59 +433,86 @@ function setupInteractiveDragOverlay(wrapper, canvas, boardW, boardH, placedItem
             const pointerX = (e.clientX - rect.left) / scale;
             const pointerY = (e.clientY - rect.top) / scale;
 
-            activeDrag = {
+            crossSheetDragSession = {
                 pointerId: e.pointerId,
+                sourceOverlay: overlay,
                 fromSheetIndex: state.currentActiveSheetIndex,
                 itemIndex: itemIdx,
                 offsetX: pointerX - item.x,
                 offsetY: pointerY - item.y,
                 itemData: { ...item },
-                preview: null
+                preview: null,
+                wrapper,
+                canvas,
+                scale,
+                redraw,
+                ghost
             };
         });
 
         overlay.addEventListener('pointermove', (e) => {
-            if (!activeDrag || activeDrag.pointerId !== e.pointerId) return;
+            const session = crossSheetDragSession;
+            if (!session || session.pointerId !== e.pointerId) return;
 
-            const rect = canvas.getBoundingClientRect();
-            const rawX = (e.clientX - rect.left) / scale - activeDrag.offsetX;
-            const rawY = (e.clientY - rect.top) / scale - activeDrag.offsetY;
+            const hoveredTabIdx = findHoveredTabIndex(e.clientX, e.clientY);
+            if (hoveredTabIdx !== -1 && hoveredTabIdx !== state.currentActiveSheetIndex) {
+                if (session.ghost) session.ghost.style.display = 'none';
+                document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+                const targetTab = document.querySelector(`.tab-btn[data-sheet-index="${hoveredTabIdx}"]`);
+                if (targetTab) targetTab.classList.add('active');
 
-            const sheet = state.allSheetsResults[state.currentActiveSheetIndex];
+                switchSheet(hoveredTabIdx, boardW, boardH);
+                setDragStatusText(`已切換至底板 #${hoveredTabIdx + 1}，移動後放開放置`, false);
+                return;
+            }
+
+            const activeCanvas = session.canvas;
+            const activeScale = session.scale;
+            const activeGhost = session.ghost;
+            const rect = activeCanvas.getBoundingClientRect();
+
+            const rawX = (e.clientX - rect.left) / activeScale - session.offsetX;
+            const rawY = (e.clientY - rect.top) / activeScale - session.offsetY;
+
+            const targetSheet = state.allSheetsResults[state.currentActiveSheetIndex];
+            const ignoreIdx = session.fromSheetIndex === state.currentActiveSheetIndex ? session.itemIndex : -1;
+
             const placement = computeSnapAndPlacement(
-                activeDrag.itemData,
-                sheet.placedItems,
-                activeDrag.itemIndex,
+                session.itemData,
+                targetSheet.placedItems,
+                ignoreIdx,
                 rawX,
                 rawY,
                 boardW,
                 boardH,
                 gap,
                 allowRotation,
-                scale
+                activeScale
             );
 
-            activeDrag.preview = placement;
+            session.preview = placement;
 
-            ghost.style.display = 'flex';
-            ghost.style.left = `${placement.x * scale}px`;
-            ghost.style.top = `${placement.y * scale}px`;
-            ghost.style.width = `${placement.w * scale}px`;
-            ghost.style.height = `${placement.h * scale}px`;
-            ghost.classList.toggle('valid', placement.canPlace);
-            ghost.classList.toggle('invalid', !placement.canPlace);
-            ghost.textContent = `${placement.w.toFixed(0)}×${placement.h.toFixed(0)}`;
+            if (activeGhost) {
+                activeGhost.style.display = 'flex';
+                activeGhost.style.left = `${placement.x * activeScale}px`;
+                activeGhost.style.top = `${placement.y * activeScale}px`;
+                activeGhost.style.width = `${placement.w * activeScale}px`;
+                activeGhost.style.height = `${placement.h * activeScale}px`;
+                activeGhost.classList.toggle('valid', placement.canPlace);
+                activeGhost.classList.toggle('invalid', !placement.canPlace);
+                activeGhost.textContent = `${placement.w.toFixed(0)}×${placement.h.toFixed(0)}`;
+            }
 
             setDragStatusText(
                 placement.canPlace
-                    ? `可放置 (${Math.round(placement.x)}, ${Math.round(placement.y)})`
-                    : '位置重疊或超出底板',
+                    ? `底板 #${state.currentActiveSheetIndex + 1} 可放置 (${Math.round(placement.x)}, ${Math.round(placement.y)})`
+                    : `底板 #${state.currentActiveSheetIndex + 1} 位置重疊或超出底板`,
                 !placement.canPlace
             );
 
-            redraw({
-                hideIndex: activeDrag.itemIndex,
-                sourceRect: activeDrag.itemData,
+            session.redraw({
+                hideIndex: ignoreIdx,
+                sourceRect: session.fromSheetIndex === state.currentActiveSheetIndex ? session.itemData : null,
                 snapX: placement.snapX,
                 snapY: placement.snapY,
                 gap
@@ -474,33 +520,39 @@ function setupInteractiveDragOverlay(wrapper, canvas, boardW, boardH, placedItem
         });
 
         const finishDrag = (e, shouldCommit) => {
-            if (!activeDrag || activeDrag.pointerId !== e.pointerId) return;
+            const session = crossSheetDragSession;
+            if (!session || session.pointerId !== e.pointerId) return;
 
-            ghost.style.display = 'none';
-            overlay.classList.remove('is-dragging');
+            if (session.sourceOverlay && session.sourceOverlay.hasPointerCapture?.(e.pointerId)) {
+                session.sourceOverlay.releasePointerCapture(e.pointerId);
+            }
 
-            const preview = activeDrag.preview;
-            const sourceSheet = state.allSheetsResults[activeDrag.fromSheetIndex];
+            if (session.ghost) session.ghost.style.display = 'none';
+            session.sourceOverlay?.classList.remove('is-dragging');
+
+            const preview = session.preview;
+            const sourceSheet = state.allSheetsResults[session.fromSheetIndex];
             const targetSheet = state.allSheetsResults[state.currentActiveSheetIndex];
 
+            crossSheetDragSession = null;
+
             if (shouldCommit && preview && preview.canPlace && sourceSheet && targetSheet) {
-                sourceSheet.placedItems.splice(activeDrag.itemIndex, 1);
+                sourceSheet.placedItems.splice(session.itemIndex, 1);
                 targetSheet.placedItems.push({
                     x: preview.x,
                     y: preview.y,
                     w: preview.w,
                     h: preview.h,
-                    origW: activeDrag.itemData.origW,
-                    origH: activeDrag.itemData.origH,
+                    origW: session.itemData.origW,
+                    origH: session.itemData.origH,
                     rotated: preview.rotated
                 });
 
                 selectedOverlayIndex = targetSheet.placedItems.length - 1;
                 hoveredOverlayIndex = selectedOverlayIndex;
-                activeDrag = null;
                 updateSheetStats();
                 switchSheet(state.currentActiveSheetIndex, boardW, boardH);
-                setDragStatusText('已更新切片位置', false);
+                setDragStatusText(`已更新至底板 #${state.currentActiveSheetIndex + 1}`, false);
                 return;
             }
 
@@ -508,7 +560,6 @@ function setupInteractiveDragOverlay(wrapper, canvas, boardW, boardH, placedItem
                 setDragStatusText('放不下，已還原原位', true);
             }
 
-            activeDrag = null;
             redraw();
         };
 
