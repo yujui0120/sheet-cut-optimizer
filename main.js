@@ -40,6 +40,103 @@ import {
     exportToPDF
 } from './renderer.js';
 
+let authGranted = false;
+
+function completeAuthGrant() {
+    if (authGranted) return;
+    authGranted = true;
+
+    const loader = document.getElementById('initialLoader');
+    if (loader) {
+        loader.style.opacity = '0';
+        setTimeout(() => {
+            loader.style.display = 'none';
+            grantAccessAfterAuth();
+        }, 300);
+    } else {
+        grantAccessAfterAuth();
+    }
+}
+
+function openManualAuthModal() {
+    if (authGranted) return;
+
+    const existing = document.getElementById('manualAuthModal');
+    if (existing) {
+        existing.style.display = 'flex';
+        requestAnimationFrame(() => existing.classList.add('show'));
+        return;
+    }
+
+    const backdrop = document.createElement('div');
+    backdrop.id = 'manualAuthModal';
+    backdrop.className = 'modal-backdrop';
+    backdrop.innerHTML = `
+        <div class="modal-card" style="max-width: 420px;">
+            <div class="modal-header">
+                <h3>手動驗證</h3>
+                <button type="button" class="modal-close" id="closeManualAuthBtn">✕</button>
+            </div>
+            <div class="modal-body">
+                <p class="modal-tip">請輸入驗證碼以繼續使用計算器：</p>
+                <input type="password" id="manualPasscodeInput" class="form-control" placeholder="請輸入驗證碼" autocomplete="off">
+                <p id="manualAuthError" style="color: var(--danger); font-size: 0.85rem; margin-top: 8px; display: none;">驗證碼錯誤，請重新輸入。</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" style="width: auto;" id="cancelManualAuthBtn">取消</button>
+                <button type="button" class="btn btn-primary" style="width: auto; margin-top: 0;" id="submitManualAuthBtn">確認驗證</button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(backdrop);
+
+    const input = document.getElementById('manualPasscodeInput');
+    const errorEl = document.getElementById('manualAuthError');
+
+    const closeModal = () => {
+        backdrop.classList.remove('show');
+        setTimeout(() => {
+            backdrop.style.display = 'none';
+        }, 160);
+    };
+
+    const submitCode = () => {
+        const code = (input.value || '').trim();
+        if (!code) {
+            errorEl.textContent = '請先輸入驗證碼。';
+            errorEl.style.display = 'block';
+            input.focus();
+            return;
+        }
+
+        if (typeof window.verifyManualPasscode === 'function') {
+            if (!window.verifyManualPasscode(code)) {
+                errorEl.textContent = '驗證碼錯誤，請重新輸入。';
+                errorEl.style.display = 'block';
+                input.focus();
+                return;
+            }
+        }
+
+        errorEl.style.display = 'none';
+        closeModal();
+        completeAuthGrant();
+    };
+
+    document.getElementById('closeManualAuthBtn').addEventListener('click', closeModal);
+    document.getElementById('cancelManualAuthBtn').addEventListener('click', closeModal);
+    document.getElementById('submitManualAuthBtn').addEventListener('click', submitCode);
+    input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') submitCode();
+    });
+
+    backdrop.style.display = 'flex';
+    requestAnimationFrame(() => {
+        backdrop.classList.add('show');
+        input.focus();
+    });
+}
+
 function grantAccessAfterAuth() {
     addItemRow('', '', '', '', false);
     updateThicknessVisibilityUI();
@@ -217,6 +314,7 @@ function executeCalculation() {
 }
 
 Object.assign(window, {
+    openManualAuthModal,
     grantAccessAfterAuth,
     openGuideModal,
     closeGuideModal,
@@ -248,15 +346,6 @@ window.onload = async () => {
     setupModalScrollLock();
     setupExcelFilterColumnListeners();
     verifyUserAccess(() => {
-        const loader = document.getElementById('initialLoader');
-        if (loader) {
-            loader.style.opacity = '0';
-            setTimeout(() => {
-                loader.style.display = 'none';
-                grantAccessAfterAuth();
-            }, 300);
-        } else {
-            grantAccessAfterAuth();
-        }
+        completeAuthGrant();
     });
 };
