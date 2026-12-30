@@ -10,16 +10,20 @@
 </head>
 <body>
 
-    <div id="initialLoader" class="initial-loader">
+        <div id="initialLoader" class="initial-loader">
         <header class="header">
             <h1>木板最大利用與裁切計算器</h1>
         </header>
         <div class="loader-content" id="loaderContentArea">
             <div class="spinner"></div>
             <p>正在進行設備權限檢查...</p>
-            <p>若載入時間過長，請開啟無痕模式或更換瀏覽器後再試一次。</p>
+            <p>若載入時間過長，請開啟無痕模式或更換瀏覽器後再試一次；也可以點選下方手動驗證。</p>
+            <button type="button" id="manualAuthBtn" class="btn btn-outline" onclick="openManualAuthModal()">
+                點我手動驗證
+            </button>
         </div>
     </div>
+
 
     <header class="header" style="flex-direction: column; gap: 8px; padding: 18px 24px;">
         <h1 style="margin: 0;">木板最大利用與裁切計算器</h1>
