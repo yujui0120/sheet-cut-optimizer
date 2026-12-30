@@ -63,8 +63,15 @@ function openManualAuthModal() {
 
     const existing = document.getElementById('manualAuthModal');
     if (existing) {
+        const input = document.getElementById('manualPasscodeInput');
+        const errorEl = document.getElementById('manualAuthError');
+        if (input) input.value = '';
+        if (errorEl) errorEl.style.display = 'none';
         existing.style.display = 'flex';
-        requestAnimationFrame(() => existing.classList.add('show'));
+        requestAnimationFrame(() => {
+            existing.classList.add('show');
+            input?.focus();
+        });
         return;
     }
 
@@ -78,9 +85,9 @@ function openManualAuthModal() {
                 <button type="button" class="modal-close" id="closeManualAuthBtn">✕</button>
             </div>
             <div class="modal-body">
-                <p class="modal-tip">請輸入驗證碼以繼續使用計算器：</p>
-                <input type="password" id="manualPasscodeInput" class="form-control" placeholder="請輸入驗證碼" autocomplete="off">
-                <p id="manualAuthError" style="color: var(--danger); font-size: 0.85rem; margin-top: 8px; display: none;">驗證碼錯誤，請重新輸入。</p>
+                <p class="modal-tip">請輸入通行碼以繼續使用計算器：</p>
+                <input type="password" id="manualPasscodeInput" class="form-control" placeholder="請輸入通行碼" autocomplete="off">
+                <p id="manualAuthError" style="color: var(--danger); font-size: 0.85rem; margin-top: 8px; display: none;">通行碼錯誤，請重新輸入。</p>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" style="width: auto;" id="cancelManualAuthBtn">取消</button>
@@ -103,19 +110,21 @@ function openManualAuthModal() {
     const submitCode = () => {
         const code = (input.value || '').trim();
         if (!code) {
-            errorEl.textContent = '請先輸入驗證碼。';
+            errorEl.textContent = '請先輸入通行碼。';
             errorEl.style.display = 'block';
             input.focus();
             return;
         }
 
-        if (typeof window.verifyManualPasscode === 'function') {
-            if (!window.verifyManualPasscode(code)) {
-                errorEl.textContent = '驗證碼錯誤，請重新輸入。';
-                errorEl.style.display = 'block';
-                input.focus();
-                return;
-            }
+        const verifier = typeof window.verifyManualPasscode === 'function'
+            ? window.verifyManualPasscode
+            : null;
+
+        if (!verifier || !verifier(code)) {
+            errorEl.textContent = '通行碼錯誤，請重新輸入。';
+            errorEl.style.display = 'block';
+            input.select();
+            return;
         }
 
         errorEl.style.display = 'none';
