@@ -481,7 +481,7 @@ body.modal-open {
     border-radius: var(--radius);
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 14px;
     align-items: center;
     justify-content: center;
     padding: 16px;
@@ -493,6 +493,153 @@ canvas {
     border-radius: 6px;
     box-shadow: var(--shadow-sm);
     max-width: 100%;
+    display: block;
+}
+
+.drag-hint-bar {
+    width: 100%;
+    max-width: 1000px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    background: #ffffff;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 12px;
+}
+
+.drag-hint-bar .status-pill {
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-weight: 700;
+    background: var(--primary-light);
+    color: var(--primary);
+}
+
+.drag-hint-bar .status-pill.invalid {
+    background: #fef2f2;
+    color: var(--danger);
+}
+
+.drag-overlay-item {
+    position: absolute;
+    cursor: grab;
+    border: 2px dashed rgba(255, 255, 255, 0.85);
+    border-radius: 4px;
+    box-sizing: border-box;
+    background-color: transparent;
+    transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+    user-select: none;
+}
+
+.drag-overlay-item:hover {
+    border: 2px solid #f59e0b;
+    background-color: rgba(245, 158, 11, 0.18);
+    box-shadow: 0 8px 18px rgba(15, 23, 42, 0.35), 0 0 0 2px rgba(255, 255, 255, 0.75);
+    transform: translateY(-2px);
+    z-index: 3;
+}
+
+.drag-overlay-item.is-selected {
+    border: 2px solid #38bdf8;
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
+    z-index: 4;
+}
+
+.drag-overlay-item.is-dragging {
+    cursor: grabbing;
+    border: 2px dashed rgba(255, 255, 255, 0.55);
+    background-color: rgba(15, 23, 42, 0.14);
+    box-shadow: none;
+    transform: none;
+}
+
+.drag-ghost-preview {
+    position: absolute;
+    pointer-events: none;
+    border-radius: 4px;
+    box-sizing: border-box;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #ffffff;
+    text-shadow: 0 1px 2px rgba(15, 23, 42, 0.75);
+    transition: border-color 0.08s ease, background-color 0.08s ease;
+}
+
+.drag-ghost-preview.valid {
+    background: rgba(16, 185, 129, 0.34);
+    border: 2px solid #10b981;
+    box-shadow: 0 10px 24px rgba(16, 185, 129, 0.3);
+}
+
+.drag-ghost-preview.invalid {
+    background: rgba(239, 68, 68, 0.36);
+    border: 2px solid #ef4444;
+    box-shadow: 0 10px 24px rgba(239, 68, 68, 0.32);
+}
+
+.sheet-legend {
+    width: 100%;
+    max-width: 1000px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    padding: 10px 12px;
+    background: #ffffff;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+}
+
+.legend-title {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    margin-right: 4px;
+}
+
+.legend-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: #f8fafc;
+    color: var(--text-main);
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+}
+
+.legend-chip:hover,
+.legend-chip.active {
+    transform: translateY(-1px);
+    border-color: var(--primary);
+    background: var(--primary-light);
+    box-shadow: 0 4px 10px rgba(30, 64, 175, 0.16);
+}
+
+.legend-chip.dimmed {
+    opacity: 0.45;
+}
+
+.legend-swatch {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.15);
+    flex-shrink: 0;
 }
 
 .empty-state {
@@ -800,6 +947,7 @@ canvas {
     .header-actions,
     .sheet-tabs,
     .modal-backdrop,
+    .drag-hint-bar,
     .btn {
         display: none !important;
     }
@@ -830,6 +978,11 @@ canvas {
         background: transparent !important;
         border: none !important;
         padding: 0 !important;
+    }
+
+    .sheet-legend {
+        border-color: #ccc !important;
+        box-shadow: none !important;
     }
 
     .pdf-sheet-wrapper {
